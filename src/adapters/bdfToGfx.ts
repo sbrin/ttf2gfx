@@ -6,8 +6,9 @@ export const GFX_MAX_CODE_POINT = 0xff;
 const GFX_MAX_BITMAP_BYTES = 0xffff;
 
 /** A BDF glyph in standard BDF coordinates: the BBX offset is the lower-left corner, y up. */
-type BdfGlyph = {
+export type BdfGlyph = {
     code: number;
+    name: string;
     advance: number;
     width: number;
     height: number;
@@ -17,12 +18,22 @@ type BdfGlyph = {
     pixels: Uint8Array;
 };
 
-type BdfFont = {
-    family: string;
+export type BdfFont = {
+    name: string;
     ascent: number;
     descent: number;
     glyphs: BdfGlyph[];
 };
+
+/** The text is not a BDF font. */
+export class BdfFormatError extends Error {
+    constructor(message = 'The file is not a BDF font.') {
+        super(message);
+        this.name = 'BdfFormatError';
+    }
+}
+
+const MAX_CODE_POINT = 0x10ffff;
 
 export type BdfToGfxResult = {
     /** The C name of the font: `display.setFont(&name)`. */
@@ -46,12 +57,20 @@ function readFamily(line: string): string {
     return (name.startsWith('-') && name.split('-')[2]) || name;
 }
 
-function readBdf(source: string): BdfFont {
-    const lines = source.split(/\r?\n/);
+/**
+ * Reads a BDF font into font metrics and glyphs in standard BDF coordinates.
+ *
+ * Glyphs with a code point outside Unicode are ignored, and the glyph list is sorted by code.
+ *
+ * @param bdfText - The text of the BDF file.
+ * @returns The font name, metrics and glyphs.
+ */
+export function readBdf(bdfText: string): BdfFont {
+    const lines = bdfText.split(/\r?\n/);
     if (!lines.some((line) => line.startsWith('STARTFONT'))) {
-        throw new Error('The file is not a BDF font.');
+        throw new BdfFormatError();
     }
-    let family = 'font';
+    let name = 'font';
     let ascent: number | null = null;
     let descent: number | null = null;
     let boxHeight = 0;
@@ -64,7 +83,7 @@ function readBdf(source: string): BdfFont {
         const parts = line.split(/\s+/);
         switch (parts[0]) {
             case 'FONT':
-                family = readFamily(line) || family;
+                name = readFamily(line) || name;
                 break;
             case 'FONTBOUNDINGBOX':
                 boxHeight = toInt(parts[2]);
@@ -77,7 +96,16 @@ function readBdf(source: string): BdfFont {
                 descent = toInt(parts[1]);
                 break;
             case 'STARTCHAR':
-                glyph = {code: -1, advance: 0, width: 0, height: 0, offsetX: 0, offsetY: 0, pixels: new Uint8Array(0)};
+                glyph = {
+                    code: -1,
+                    name: parts.slice(1).join(' '),
+                    advance: 0,
+                    width: 0,
+                    height: 0,
+                    offsetX: 0,
+                    offsetY: 0,
+                    pixels: new Uint8Array(0),
+                };
                 break;
             case 'ENCODING':
                 if (glyph) glyph.code = toInt(parts[1], -1);
@@ -107,14 +135,14 @@ function readBdf(source: string): BdfFont {
                 }
                 break;
             case 'ENDCHAR':
-                if (glyph && glyph.code >= 0) glyphs.set(glyph.code, glyph);
+                if (glyph && glyph.code >= 0 && glyph.code <= MAX_CODE_POINT) glyphs.set(glyph.code, glyph);
                 glyph = null;
                 break;
         }
     }
 
     return {
-        family,
+        name,
         ascent: ascent ?? boxHeight + boxOffsetY,
         descent: descent ?? Math.max(0, -boxOffsetY),
         glyphs: [...glyphs.values()].sort((a, b) => a.code - b.code),
@@ -217,7 +245,7 @@ export function bdfToGfx(bdfText: string, name?: string): BdfToGfxResult {
         );
     }
 
-    const gfxName = toCppVariableName(name?.trim() || font.family);
+    const gfxName = toCppVariableName(name?.trim() || font.name);
     const content = writeGFXHeader({
         name: gfxName,
         bitmaps,
