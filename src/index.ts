@@ -2,7 +2,7 @@ import {loadFont, extractGlyphs, normalizePixelHeight, FontPack, debugCanvas} fr
 import {DEFAULT_PIXEL_HEIGHT} from './const';
 import {createFontPack} from './adapters/createFontPack';
 import {createGFXFont, toCppVariableName} from './adapters/createGFXFont';
-import {bdfToGfx} from './adapters/bdfToGfx';
+import {bdfToGfx, readBdf, BdfFormatError} from './adapters/bdfToGfx';
 
 /**
  * Converts a font File into an Adafruit_GFX-compatible font File.
@@ -49,6 +49,6 @@ export async function truetype2gfx(
     }
 }
 
-export {createGFXFont, bdfToGfx, toCppVariableName, debugCanvas};
-export type {BdfToGfxResult} from './adapters/bdfToGfx';
+export {createGFXFont, bdfToGfx, readBdf, BdfFormatError, toCppVariableName, debugCanvas};
+export type {BdfFont, BdfGlyph, BdfToGfxResult} from './adapters/bdfToGfx';
 export type {FontPack};
